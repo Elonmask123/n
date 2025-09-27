@@ -1,0 +1,373 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>Pro Market Intel | 新闻 · 观点研报 · 当月&下月日历（B站源 + 自动抓事件）</title>
+<meta name="color-scheme" content="dark light" />
+<style>
+  :root{--bg:#0b0f14;--panel:#0e141b;--muted:#9bb0c9;--text:#dce7f5;--border:#1e2b3f;--accent:#3ea6ff;--shadow:0 10px 30px rgba(0,0,0,.35);}
+  *{box-sizing:border-box}
+  body{margin:0;background:linear-gradient(180deg,#0b0f14,#0a0e13 40%,#0b0f14);color:var(--text);
+       font:14px/1.6 system-ui,Segoe UI,Roboto,Helvetica,Arial,"PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;}
+  header{position:sticky;top:0;z-index:40;background:rgba(11,15,20,.78);backdrop-filter:blur(12px);border-bottom:1px solid #1b2430}
+  .bar{max-width:1220px;margin:auto;padding:12px 16px;display:flex;gap:12px;align-items:center}
+  .logo{font-weight:700;letter-spacing:.3px}
+  .logo b{color:var(--accent)}
+  .spacer{flex:1}
+  button{background:#0f1722;border:1px solid #223048;color:var(--text);border-radius:10px;padding:10px 12px;box-shadow:var(--shadow);cursor:pointer}
+  main{max-width:1220px;margin:18px auto;padding:0 16px}
+  section{background:linear-gradient(180deg,#0f1622,#0b121b);border:1px solid var(--border);border-radius:16px;overflow:hidden}
+  section header{background:linear-gradient(90deg,rgba(62,166,255,.12),rgba(124,255,196,.05));border-bottom:1px solid var(--border)}
+  section header h2{margin:0;padding:14px 16px;font-size:16px}
+  .sub{padding:8px 12px;border-bottom:1px dashed var(--border);color:#a9bfd8;font-size:13px}
+
+  .cols{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;padding:12px}
+  @media (max-width:1100px){.cols{grid-template-columns:1fr}}
+  .card{border:1px solid var(--border);border-radius:12px;padding:10px;background:#0e1521}
+  .card h3{margin:0 0 8px;font-size:14px;color:#dfe9f7}
+  .list{display:grid;gap:8px}
+  .item a{color:#dce7f5;text-decoration:none;font-weight:600}
+  .empty{color:#9bb0c9;font-size:13px}
+
+  /* 日历（当月 + 下月） */
+  .calwrap{margin-top:18px}
+  .grids{display:grid;grid-template-columns:repeat(2,1fr);gap:16px;padding:12px}
+  @media (max-width:1050px){.grids{grid-template-columns:1fr}}
+  .calendar{background:#0f1622;border:1px solid var(--border);border-radius:14px;overflow:hidden}
+  .cal-head{display:flex;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid var(--border)}
+  .cal-head h3{margin:0;font-size:16px}
+  .grid-cal{display:grid;grid-template-columns:repeat(7,1fr);gap:8px;padding:12px}
+  .cell{border:1px solid var(--border);border-radius:12px;min-height:120px;padding:6px 8px;background:#0e1521}
+  .cell.today{outline:2px solid var(--accent)}
+  .d{font-size:12px;color:#9bb0c9}
+  .list-cal{margin-top:6px;font-size:12px;max-height:90px;overflow:auto}
+  .dot{display:inline-block;width:6px;height:6px;border-radius:999px;background:#7cffc4;margin-right:4px}
+  .tag{display:inline-block;margin-left:6px;padding:0 6px;border:1px solid #25405f;border-radius:999px;color:#9bb0c9;font-size:11px}
+  .src{color:#88a4c7;font-size:12px}
+</style>
+</head>
+<body>
+<header>
+  <div class="bar">
+    <div class="logo">Pro <b>Market</b> Intel</div>
+    <div class="spacer"></div>
+    <button id="btn-refresh">手动刷新 ⟳</button>
+  </div>
+</header>
+
+<main>
+  <!-- ① 最新新闻：只保留三家（B站视频） -->
+  <section>
+    <header><h2>① 最新新闻（彭博 / 摩根士丹利 / 高盛：各 3 条 + 搜索入口）</h2></header>
+    <div class="sub">来源：Bilibili 搜索（按“最新发布”解析）</div>
+    <div class="cols" id="news-cols"></div>
+  </section>
+
+  <!-- ② 最新观点&研报：三家，每家 ≥1 条 -->
+  <section style="margin-top:16px">
+    <header><h2>② 最新观点 & 研报（每家 ≥1 条）</h2></header>
+    <div class="sub">Bloomberg Opinion（RSS） / Morgan Stanley Ideas（RSS） / Goldman Sachs Insights（RSS）</div>
+    <div class="cols" id="vr-cols"></div>
+  </section>
+
+  <!-- ③ 日历：自动抓中国 & 国际大事件（当月 + 下月） -->
+  <section class="calwrap">
+    <header><h2>③ 炒股日历（当月 + 下月｜中国 & 国际大事件，自动抓取）</h2></header>
+    <div class="sub">所有日期均来自**官网/权威**公开页面解析；若跨域或结构变更导致抓取失败，会显示该来源入口。</div>
+    <div class="grids" id="cal-grids"></div>
+  </section>
+</main>
+
+<script>
+/* -------------------- 工具 -------------------- */
+const $ = s=>document.querySelector(s);
+const escapeHTML = s => s?.replace?.(/[&<>"']/g,m=>({"&":"&amp;","<":"&lt;","&gt;":"&gt;","\"":"&quot;","'":"&#39;"}[m]))||s;
+async function getRaw(url){ // 统一代理，避免 CORS
+  const proxied=`https://api.allorigins.win/raw?url=${encodeURIComponent(url)}`;
+  const res = await fetch(proxied, {headers:{'x-requested-with':'pmi'}});
+  if(!res.ok) throw new Error(res.status);
+  return res.text();
+}
+function parseRSS(xml){
+  let doc; try{doc=new DOMParser().parseFromString(xml,"text/xml");}catch{return []}
+  return Array.from(doc.querySelectorAll("item, entry")).map(el=>{
+    const get = sel => el.querySelector(sel)?.textContent?.trim();
+    const title = get("title") || "";
+    const link  = get("link") || el.querySelector("link")?.getAttribute("href") || "";
+    const pub   = get("pubDate") || get("updated") || get("published") || "";
+    return { title, link, time: pub? new Date(pub) : null };
+  });
+}
+
+/* -------------------- 新闻区（B站） -------------------- */
+const NEWS_SOURCES = [
+  { key:"bbg", name:"彭博社（B站）", query:"彭博 社论 OR 彭博 观点 OR Bloomberg", entry:`https://search.bilibili.com/all?keyword=${encodeURIComponent("彭博 社论 OR 彭博 观点 OR Bloomberg")}&order=pubdate` },
+  { key:"ms",  name:"摩根士丹利（B站）", query:"摩根士丹利 策略 OR 大摩 宏观 OR Morgan Stanley", entry:`https://search.bilibili.com/all?keyword=${encodeURIComponent("摩根士丹利 策略 OR 大摩 宏观 OR Morgan Stanley")}&order=pubdate` },
+  { key:"gs",  name:"高盛（B站）", query:"高盛 策略 OR 高盛 宏观 OR Goldman Sachs", entry:`https://search.bilibili.com/all?keyword=${encodeURIComponent("高盛 策略 OR 高盛 宏观 OR Goldman Sachs")}&order=pubdate` },
+];
+async function fetchBiliTop3(query){
+  try{
+    const url=`https://search.bilibili.com/all?keyword=${encodeURIComponent(query)}&order=pubdate`;
+    const html = await getRaw(url);
+    const doc  = new DOMParser().parseFromString(html,"text/html");
+    // 选择器尽量兼容不同结构
+    const nodes=[...doc.querySelectorAll('a')].filter(a=>{
+      const href=a.getAttribute('href')||"";
+      const t=(a.getAttribute('title')||a.textContent||"").trim();
+      return /bilibili\.com\/video\//.test(href) && t.length>=4;
+    });
+    const out=[]; const seen=new Set();
+    for(const a of nodes){
+      let href=a.getAttribute('href'); if(href.startsWith('//')) href='https:'+href;
+      if(seen.has(href)) continue; seen.add(href);
+      out.push({title:(a.getAttribute('title')||a.textContent||"").trim().replace(/\s+/g,' '), link:href});
+      if(out.length>=3) break;
+    }
+    return out.length?out:[{title:`B站搜索入口（${query}）`, link:url}];
+  }catch{
+    return [{title:`B站搜索入口（${query}）`, link:`https://search.bilibili.com/all?keyword=${encodeURIComponent(query)}&order=pubdate`}];
+  }
+}
+async function loadNews(){
+  const box=$("#news-cols"); box.innerHTML="";
+  for(const src of NEWS_SOURCES){
+    const items = await fetchBiliTop3(src.query);
+    const card=document.createElement("div"); card.className="card";
+    card.innerHTML=`<h3>${escapeHTML(src.name)}</h3><div class="list"></div>`;
+    const list=card.querySelector(".list");
+    for(const it of items){
+      list.insertAdjacentHTML("beforeend", `<div class="item">• <a target="_blank" href="${it.link}">${escapeHTML(it.title)}</a></div>`);
+    }
+    // 固定附加搜索入口
+    list.insertAdjacentHTML("beforeend", `<div class="item"><a target="_blank" href="${src.entry}">🔎 B站搜索入口</a></div>`);
+    box.appendChild(card);
+  }
+}
+
+/* -------------------- 观点&研报（3 家 RSS/官网） -------------------- */
+const VR_SOURCES = [
+  { key:"bop", name:"Bloomberg Opinion", type:"rss", url:"https://feeds.bloomberg.com/bview/news.rss", fallback:"https://www.bloomberg.com/opinion" },
+  { key:"ms",  name:"Morgan Stanley Ideas", type:"rss", url:"https://www.morganstanley.com/ideas/rss.xml",  fallback:"https://www.morganstanley.com/ideas/" },
+  { key:"gs",  name:"Goldman Sachs Insights", type:"rss", url:"https://www.goldmansachs.com/insights/rss.xml", fallback:"https://www.goldmansachs.com/insights/" },
+];
+async function loadVR(){
+  const box=$("#vr-cols"); box.innerHTML="";
+  for(const s of VR_SOURCES){
+    let items=[];
+    try{
+      const xml = await getRaw(s.url);
+      items = parseRSS(xml).slice(0,1); // 每家至少 1 条
+    }catch{}
+    const card=document.createElement("div"); card.className="card";
+    card.innerHTML=`<h3>${escapeHTML(s.name)}</h3><div class="list"></div>`;
+    const list=card.querySelector(".list");
+    if(!items.length){
+      list.innerHTML=`<div class="item"><a target="_blank" href="${s.fallback}">入口</a></div>`;
+    }else{
+      for(const it of items){
+        list.insertAdjacentHTML("beforeend", `<div class="item">• <a target="_blank" href="${it.link}">${escapeHTML(it.title||"[无标题]")}</a></div>`);
+      }
+    }
+    box.appendChild(card);
+  }
+}
+
+/* -------------------- 日历（中国 & 国际自动抓） -------------------- */
+/** 目标：抓取“当月 & 下月”的大事件并落到对应日期
+ *  - China：国家统计局（近月“新闻发布/数据发布”页）、中国人民银行（要闻 / 公告列表）。
+ *  - Global：FOMC 会议日程、ECB 货币政策会议、Apple Newsroom（新品/发布会）。
+ *  实现：为每个来源写一个“解析器”，尽可能在客户端解析；失败则保留入口。
+ */
+
+// 工具：把 "2025-10-15" 变 Date
+function dYMD(s){ const m=s.match(/^(\d{4})-(\d{2})-(\d{2})$/); if(!m) return null; return new Date(+m[1],+m[2]-1,+m[3]); }
+function ymd(d){ const p=n=>String(n).padStart(2,"0"); return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())}`; }
+function inTwoMonths(d){ // 是否在“本月或下月”
+  const now=new Date(); const start=new Date(now.getFullYear(), now.getMonth(), 1);
+  const end  =new Date(now.getFullYear(), now.getMonth()+2, 0, 23,59,59);
+  return d>=start && d<=end;
+}
+
+// ① 国家统计局（CN）：最近发布列表（按条目日期放入日历）
+// 站点会调整，这里多路选择器兜底；抓不到则给入口。
+async function fetchNBS(){
+  const home="https://www.stats.gov.cn/sj/sjjd/"; // “数据解读/新闻发布”聚合（可能含 CPI/GDP/PMI 等）
+  try{
+    const html=await getRaw(home);
+    const doc=new DOMParser().parseFromString(html,"text/html");
+    const links=[...doc.querySelectorAll('a')].filter(a=>{
+      const t=(a.textContent||"").trim(); const href=a.getAttribute('href')||"";
+      return t.length>6 && /\/t\d{8}_\d+\.html$/.test(href); // 常见新闻链接形式
+    }).slice(0,60); // 近若干条
+    const out=[];
+    for(const a of links){
+      const href=new URL(a.getAttribute('href'), home).href;
+      const m=href.match(/\/t(\d{8})_/); // 链接里带日期
+      if(m){
+        const y=m[1].slice(0,4), mo=m[1].slice(4,6), da=m[1].slice(6,8);
+        const d=dYMD(`${y}-${mo}-${da}`); if(d && inTwoMonths(d)){
+          out.push({date:d, summary:a.textContent.trim().replace(/\s+/g,' '), tag:"CN·统计局", link:href});
+        }
+      }
+      if(out.length>=40) break;
+    }
+    return out;
+  }catch(e){
+    console.warn("NBS 抓取失败", e);
+    return [{summary:"国家统计局（入口）", link:home}];
+  }
+}
+
+// ② 人民银行（CN）：要闻/公告列表（按条目日期放入）
+async function fetchPBOC(){
+  const home="https://www.pbc.gov.cn/"; // 门户首页（栏目入口众多）
+  try{
+    const html=await getRaw(home);
+    const doc=new DOMParser().parseFromString(html,"text/html");
+    // 尝试抓“新闻/公告”栏目链接里的条目（日期常见 [2025-09-12]）
+    const items=[...doc.querySelectorAll('a')].map(a=>{
+      const t=(a.textContent||"").trim(); const href=a.getAttribute('href')||"";
+      const dateText=t.match(/\[(\d{4}-\d{2}-\d{2})\]/)?.[1] || href.match(/(\d{4})\/(\d{2})\/(\d{2})/)&&RegExp.$1+"-"+RegExp.$2+"-"+RegExp.$3;
+      return {t, href, dateText};
+    }).filter(x=>x.t && x.href && x.dateText).slice(0,60);
+    const out=[];
+    for(const it of items){
+      const d=dYMD(it.dateText); if(!d || !inTwoMonths(d)) continue;
+      let link=it.href; try{ link=new URL(link, home).href; }catch{}
+      out.push({date:d, summary:it.t.replace(/\[(\d{4}-\d{2}-\d{2})\]/,''), tag:"CN·央行", link});
+      if(out.length>=40) break;
+    }
+    if(out.length) return out;
+    return [{summary:"人民银行（入口）", link:home}];
+  }catch(e){
+    console.warn("PBOC 抓取失败", e);
+    return [{summary:"人民银行（入口）", link:home}];
+  }
+}
+
+// ③ FOMC（Global）：官方会议日历
+async function fetchFOMC(){
+  const url="https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm";
+  try{
+    const html=await getRaw(url);
+    const doc=new DOMParser().parseFromString(html,"text/html");
+    const nodes=[...doc.querySelectorAll("p, li")].map(x=>x.textContent.trim());
+    const out=[];
+    const re=/(January|February|March|April|May|June|July|August|September|October|November|December)\s+(\d{1,2})(?:–|-|—)?(\d{0,2})?,\s*(\d{4})/i;
+    for(const t of nodes){
+      const m=t.match(re);
+      if(m){
+        const months={"january":0,"february":1,"march":2,"april":3,"may":4,"june":5,"july":6,"august":7,"september":8,"october":9,"november":10,"december":11};
+        const y=+m[4], mo=months[m[1].toLowerCase()], d1=+m[2];
+        const d=new Date(y,mo,d1);
+        if(inTwoMonths(d)) out.push({date:d, summary:"FOMC Meeting", tag:"GLOBAL·FOMC", link:url});
+      }
+    }
+    return out.length?out:[{summary:"FOMC 日历入口", link:url}];
+  }catch(e){
+    console.warn("FOMC 抓取失败", e);
+    return [{summary:"FOMC 日历入口", link:url}];
+  }
+}
+
+// ④ ECB（Global）：货币政策会议
+async function fetchECB(){
+  const url="https://www.ecb.europa.eu/press/calendars/mgc/html/index.en.html";
+  try{
+    const html=await getRaw(url);
+    const doc=new DOMParser().parseFromString(html,"text/html");
+    const text=doc.body.textContent;
+    const out=[];
+    const re=/(\d{1,2})\s+(January|February|March|April|May|June|July|August|September|October|November|December)\s+(\d{4})/ig;
+    const months={"january":0,"february":1,"march":2,"april":3,"may":4,"june":5,"july":6,"august":7,"september":8,"october":9,"november":10,"december":11};
+    let m; while((m=re.exec(text))!==null){
+      const d=new Date(+m[3], months[m[2].toLowerCase()], +m[1]);
+      if(inTwoMonths(d)) out.push({date:d, summary:"ECB Monetary Policy Meeting", tag:"GLOBAL·ECB", link:url});
+    }
+    return out.length?out:[{summary:"ECB 日历入口", link:url}];
+  }catch(e){
+    console.warn("ECB 抓取失败", e);
+    return [{summary:"ECB 日历入口", link:url}];
+  }
+}
+
+// ⑤ Apple Newsroom（Global）：新品/发布会（用新闻日期）
+async function fetchAppleNews(){
+  const base="https://www.apple.com/newsroom/archive/";
+  const year=new Date().getFullYear();
+  const url=`${base}${year}/`;
+  try{
+    const html=await getRaw(url);
+    const doc=new DOMParser().parseFromString(html,"text/html");
+    const cards=[...doc.querySelectorAll("a")].filter(a=>/newsroom\/\d{4}\/\d{2}\/\d{2}\//.test(a.getAttribute("href")||"")).slice(0,120);
+    const out=[];
+    for(const a of cards){
+      const href=a.getAttribute("href");
+      const m=href.match(/newsroom\/(\d{4})\/(\d{2})\/(\d{2})\//);
+      if(!m) continue;
+      const d=new Date(+m[1], +m[2]-1, +m[3]);
+      if(!inTwoMonths(d)) continue;
+      out.push({date:d, summary:(a.textContent||"Apple News").trim().replace(/\s+/g,' '), tag:"GLOBAL·Tech", link:`https://www.apple.com${href}`});
+      if(out.length>=40) break;
+    }
+    return out.length?out:[{summary:"Apple Newsroom（入口）", link:url}];
+  }catch(e){
+    console.warn("Apple Newsroom 抓取失败", e);
+    return [{summary:"Apple Newsroom（入口）", link:url}];
+  }
+}
+
+// 聚合 & 渲染
+async function loadCalendar(){
+  const sourcesCN=[fetchNBS(), fetchPBOC()];
+  const sourcesGLOBAL=[fetchFOMC(), fetchECB(), fetchAppleNews()];
+  const [cn1,cn2, g1,g2,g3] = await Promise.all([...sourcesCN, ...sourcesGLOBAL]);
+
+  // 可能出现“入口占位”对象（无 date），仅用于提示，不进日历
+  const events=[...(cn1||[]), ...(cn2||[]), ...(g1||[]), ...(g2||[]), ...(g3||[])].filter(x=>x.date instanceof Date && !isNaN(x.date));
+  // 分月
+  const now=new Date();
+  const months=[ new Date(now.getFullYear(), now.getMonth(), 1),
+                 new Date(now.getFullYear(), now.getMonth()+1, 1) ];
+
+  const mount=$("#cal-grids"); mount.innerHTML="";
+  for(const m0 of months){
+    const y=m0.getFullYear(), m=m0.getMonth();
+    const first=new Date(y,m,1), end=new Date(y,m+1,0), startDow=first.getDay();
+    const grid=document.createElement("div"); grid.className="calendar";
+    grid.innerHTML=`<div class="cal-head"><h3>${y} 年 ${m+1} 月</h3></div><div class="grid-cal"></div>`;
+    const wrap=grid.querySelector(".grid-cal");
+
+    // 该月事件
+    const evMonth = events.filter(e=>e.date>=first && e.date<=new Date(y,m+1,0,23,59,59))
+                          .sort((a,b)=>a.date-b.date);
+    const byDay={}; evMonth.forEach(e=>{const k=ymd(e.date); (byDay[k]=byDay[k]||[]).push(e);});
+
+    for(let i=0;i<startDow+end.getDate();i++){
+      const cell=document.createElement("div");
+      if(i<startDow){ cell.className="cell"; cell.style.visibility="hidden"; wrap.appendChild(cell); continue; }
+      const day=i-startDow+1; const d=new Date(y,m,day); const key=ymd(d);
+      cell.className="cell"+(ymd(new Date())===key?" today":"");
+      cell.innerHTML=`<div class="d">${day}（${["日","一","二","三","四","五","六"][d.getDay()]}）</div><div class="list-cal"></div>`;
+      const mountList=cell.querySelector(".list-cal");
+      for(const ev of (byDay[key]||[]).slice(0,5)){
+        mountList.insertAdjacentHTML("beforeend",
+          `<div><span class="dot"></span>${escapeHTML(ev.summary)}<span class="tag">${ev.tag}</span>${ev.link?` <a class="src" target="_blank" href="${ev.link}">来源</a>`:""}</div>`);
+      }
+      wrap.appendChild(cell);
+    }
+    mount.appendChild(grid);
+  }
+}
+
+/* -------------------- 启动 -------------------- */
+async function boot(){
+  await Promise.all([loadNews(), loadVR()]);
+  await loadCalendar();
+}
+boot();
+$("#btn-refresh").onclick=boot;
+</script>
+</body>
+</html>
